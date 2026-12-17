@@ -1,0 +1,32 @@
+'use strict';
+const express = require('express'), http = require('http'), path = require('path');
+const { Server } = require('socket.io'), G = require('./game');
+const app = express(), srv = http.createServer(app), io = new Server(srv, { pingInterval: 5000, pingTimeout: 10000 });
+for (const f of ['index.html', 'client.js', 'shared.js']) app.get(f === 'index.html' ? ['/', '/index.html'] : '/' + f, (q, res) => res.sendFile(path.join(__dirname, f)));
+app.use('/vendor', express.static(path.join(__dirname, 'node_modules/three/build')));
+G.init((sid, ev, d) => io.to(sid).emit(ev, d));
+const ctx = s => { const d = s.data || {}, r = d.room && G.rooms.get(d.room), p = r && r.players.get(d.pid); return p ? { r, p } : null; };
+io.on('connection', s => {
+  const bind = (r, p) => { s.data = { room: r.code, pid: p.id }; };
+  const hello = (r, p) => ({ ok: 1, code: r.code, pid: p.id, token: p.token });
+  s.on('create', (d, cb) => { const { room, p } = G.create(d && d.name, s.id); bind(room, p); cb && cb(hello(room, p)); room.push(); });
+  s.on('join', (d, cb) => { const o = G.join(d && d.code, d && d.name, s.id); if (o.err) return cb && cb({ err: o.err }); bind(o.room, o.p); cb && cb(hello(o.room, o.p)); o.room.push(); });
+  s.on('rejoin', (d, cb) => {
+    const o = G.rejoin(d && d.token, s.id); if (!o) return cb && cb({ err: 'Session expired' });
+    bind(o.room, o.p); cb && cb(hello(o.room, o.p)); o.room.push();
+    if (o.room.phase !== 'lobby') s.emit('phase', o.room.phase === 'ended' ? o.room.endInfo : { ph: o.room.phase });
+  });
+  s.on('input', d => { const c = ctx(s); if (c) c.r.setIn(c.p, d); });
+  s.on('rtt', cb => typeof cb === 'function' && cb());
+  s.on('use', () => { const c = ctx(s); if (c) c.r.use(c.p); });
+  s.on('start', (_, cb) => { const c = ctx(s); if (!c || c.r.host !== c.p.id) return; const e = c.r.start(); if (e) s.emit('toast', { msg: e, cat: 'warn' }); });
+  s.on('minutes', m => { const c = ctx(s); if (c && c.r.host === c.p.id && c.r.phase === 'lobby' && [3, 5, 6, 8, 10].includes(m)) { c.r.min = m; c.r.push(); } });
+  s.on('kick', id => { const c = ctx(s); if (c && c.r.host === c.p.id && id !== c.p.id) c.r.kick(id); });
+  s.on('again', () => { const c = ctx(s); if (c && c.r.host === c.p.id && c.r.phase === 'ended') c.r.toLobby(); });
+  s.on('leave', () => { const c = ctx(s); if (c) { c.r.remove(c.p); s.data = {}; } });
+  s.on('disconnect', () => { const c = ctx(s); if (c && c.p.sid === s.id) { c.p.connected = false; c.p.dcAt = Date.now(); c.r.push(); } });
+});
+let last = Date.now(), n = 0;
+setInterval(() => { const now = Date.now(), dt = Math.min(.1, (now - last) / 1000); last = now; G.tick(now, dt, (++n & 1) === 0); }, 1000 / 30);
+const PORT = process.env.PORT || 3000;
+srv.listen(PORT, '0.0.0.0', () => console.log('PANIC BUTTON running on http://localhost:' + PORT));

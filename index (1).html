@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PANIC BUTTON</title>
+<style>
+:root{--ink:#14181b;--steel:#232a30;--paper:#e7e2d3;--hazard:#f2b705;--alarm:#e5391f;--ok:#4fbf7a;--mute:#8a9299}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--paper);font:16px "Trebuchet MS",Verdana,sans-serif}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hide{display:none!important}
+h1,h2{font-family:"Arial Black",Impact,sans-serif;margin:0;letter-spacing:.5px}
+.screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(20,24,27,.93);overflow:auto;z-index:5}
+.panel{background:var(--paper);color:var(--ink);width:min(460px,100%);padding:0 0 18px;box-shadow:8px 8px 0 #000a}
+.panel>header{background:repeating-linear-gradient(-45deg,var(--hazard) 0 14px,#111 14px 28px);padding:14px 18px}
+.panel>header h1,.panel>header h2{background:var(--ink);color:var(--hazard);display:inline-block;padding:4px 10px;font-size:26px}
+.panel .body{padding:16px 18px 0;display:flex;flex-direction:column;gap:10px}
+label{font-size:14px;display:flex;flex-direction:column;gap:4px}
+input[type=text],select{font:inherit;padding:9px;border:2px solid var(--ink);background:#fff;color:var(--ink)}
+input#code{text-transform:uppercase;letter-spacing:6px;text-align:center;font-size:22px}
+button{font:700 16px "Trebuchet MS",Verdana,sans-serif;padding:11px 14px;border:2px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer}
+button:hover,button:focus-visible{background:var(--alarm);border-color:var(--alarm);outline:none}
+button.alt{background:transparent;color:var(--ink)}button.alt:hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+button.go{background:var(--alarm);border-color:var(--alarm);font-size:20px}button.go:hover{background:#b92c16}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px}.row>*{flex:1}.err{color:var(--alarm);min-height:1.2em;font-weight:700}.note{font-size:13px;color:#4a5258}
+.code{font:900 54px "Arial Black",Impact,sans-serif;letter-spacing:10px;text-align:center}
+ul.pl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto}
+ul.pl li{display:flex;align-items:center;gap:10px;padding:7px 10px;background:#fff;border:2px solid var(--ink)}
+.chip{width:16px;height:16px;border:2px solid var(--ink)}.pl .tag{margin-left:auto;font-size:12px;font-weight:700}.pl button{padding:3px 8px;font-size:12px}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:2;font-weight:700;text-shadow:0 2px 0 #000}
+#hud>div{position:absolute}
+#hSelf{left:14px;bottom:14px;width:230px}#hLives{font-size:28px;color:var(--alarm);letter-spacing:4px}
+#hBar{height:12px;background:#0008;border:2px solid #000}#hBar i{display:block;height:100%;background:var(--ok);width:100%}
+#hFx{margin-top:6px;font-size:13px;color:var(--hazard)}
+#hTop{top:10px;left:50%;transform:translateX(-50%);text-align:center}#hTimer{font:900 34px "Arial Black",Impact,sans-serif}#hLabel{font-size:12px;color:var(--hazard)}
+#hToasts{right:12px;top:12px;width:min(340px,45vw);display:flex;flex-direction:column;gap:5px}
+.toast{background:#14181bdd;border-left:6px solid var(--mute);padding:6px 9px;font-size:14px}
+.toast.HAZARD,.toast.kill{border-color:var(--alarm)}.toast.SUPPORT,.toast.item{border-color:var(--ok)}.toast.CHAOS,.toast.sd,.toast.warn{border-color:var(--hazard)}
+#hPrompt{left:50%;top:62%;transform:translateX(-50%);font-size:19px;background:#14181bdd;padding:6px 12px;border:2px solid var(--hazard)}
+#hZone{left:14px;top:12px;font-size:15px}#hZone b{color:var(--alarm)}
+#hCross{left:50%;top:50%;width:6px;height:6px;margin:-3px;background:#fff9;border-radius:50%}
+#hBig{left:0;right:0;top:30%;text-align:center;font:900 64px "Arial Black",Impact,sans-serif;color:var(--hazard)}
+#hSpec{left:0;right:0;bottom:60px;text-align:center;font-size:20px}
+#hFlash{inset:0;opacity:0;transition:opacity .35s}
+#pause{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#14181b99;font-weight:700}
+#net{position:fixed;left:0;right:0;top:0;z-index:9;background:var(--alarm);text-align:center;padding:6px;font-weight:700}
+.stand{display:flex;gap:10px;padding:6px 10px;background:#fff;border:2px solid var(--ink)}.stand b{width:2em}
+@media (prefers-reduced-motion:reduce){#hFlash{transition:none}}
+</style></head><body>
+<canvas id="gl"></canvas>
+<div id="net" class="hide">Connection lost. Reconnecting…</div>
+
+<div id="hud" class="hide">
+ <div id="hZone"></div><div id="hCross"></div>
+ <div id="hTop"><div id="hTimer">0:00</div><div id="hLabel"></div></div>
+ <div id="hToasts"></div><div id="hPrompt" class="hide"></div><div id="hBig"></div><div id="hSpec"></div>
+ <div id="hSelf"><div id="hLives"></div><div id="hBar"><i></i></div><div id="hFx"></div></div>
+ <div id="hFlash"></div>
+</div>
+<div id="pause" class="hide"><div style="font:900 28px 'Arial Black',Impact,sans-serif">Click to capture the mouse</div><div>WASD move · Space jump · Shift sprint · E press button · Q/E switch spectate target</div><button id="pSet">Settings</button><button id="pLeave" class="alt" style="color:var(--paper);border-color:var(--paper)">Leave match</button></div>
+
+<section id="menu" class="screen"><div class="panel"><header><h1>PANIC BUTTON</h1></header><div class="body">
+ <p class="note" style="margin:0">Press buttons. Wreck the facility. Be the last one standing. 8–12 players, three lives each.</p>
+ <label>Your name<input type="text" id="name" maxlength="14" autocomplete="off"></label>
+ <button class="go" id="bCreate">Create private room</button>
+ <label>Join with a room code<input type="text" id="code" maxlength="4" autocomplete="off" placeholder="ABCD"></label>
+ <button id="bJoin">Join room</button><button class="alt" id="bSet">Settings</button><div class="err" id="menuErr"></div></div></div></section>
+
+<section id="lobby" class="screen hide"><div class="panel"><header><h2>Lobby</h2></header><div class="body">
+ <div class="note" style="text-align:center">Share this code with your friends</div><div class="code" id="lCode">----</div>
+ <ul class="pl" id="lList"></ul><div class="note" id="lCount"></div>
+ <label id="lMinWrap">Match length (showdown starts for the last 80 seconds)<select id="lMin"><option value="3">3 minutes</option><option value="5">5 minutes</option><option value="6">6 minutes</option><option value="8">8 minutes</option><option value="10">10 minutes</option></select></label>
+ <button class="go" id="bStart">Start match</button><div class="note" id="lWait"></div>
+ <div class="row"><button class="alt" id="lSet">Settings</button><button class="alt" id="lLeave">Leave room</button></div></div></div></section>
+
+<section id="end" class="screen hide"><div class="panel"><header><h2 id="eTitle">Match over</h2></header><div class="body">
+ <div id="eWin" style="font:900 26px 'Arial Black',Impact,sans-serif"></div><div id="eList" style="display:flex;flex-direction:column;gap:6px"></div>
+ <button class="go" id="eAgain">Back to lobby</button><div class="note" id="eWait"></div><button class="alt" id="eLeave">Leave room</button></div></div></section>
+
+<section id="settings" class="screen hide" style="z-index:8"><div class="panel"><header><h2>Settings</h2></header><div class="body">
+ <label>Graphics quality<select id="sQ"><option value="low">Low (best for Chromebooks)</option><option value="med">Medium</option><option value="high">High</option></select></label>
+ <label>Field of view: <span id="sFovV"></span><input type="range" id="sFov" min="60" max="100"></label>
+ <label>Mouse sensitivity: <span id="sSensV"></span><input type="range" id="sSens" min="30" max="250"></label>
+ <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="sRed"> Reduced effects (no screen flashes, shake or flicker)</label>
+ <button class="go" id="sClose">Done</button></div></div></section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/vendor/three.min.js"></script>
+<script src="shared.js"></script>
+<script src="client.js"></script>
+</body></html>
